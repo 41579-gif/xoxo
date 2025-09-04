@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spellbound Citadel: Elemental Hunt</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap');
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0d1117;
+            color: #e6edf3;
+            font-family: 'Sarabun', sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #game-container {
+            position: relative;
+            border: 2px solid #30363d;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            overflow: hidden;
+        }
+        #gameCanvas {
+            background-color: #010409;
+            display: block;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none; /* Allows mouse events to pass through to canvas */
+        }
+        #top-ui {
+            width: 90%;
+            padding: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        #health-bar-container {
+            width: 200px;
+            height: 20px;
+            background-color: #30363d;
+            border-radius: 10px;
+            border: 1px solid #e6edf3;
+            overflow: hidden;
+        }
+        #health-bar {
+            height: 100%;
+            background-color: #e34c26;
+            transition: width 0.3s ease-in-out;
+        }
+        #bottom-ui {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding-bottom: 20px;
+            pointer-events: auto;
+        }
+        .spell-button {
+            width: 60px;
+            height: 60px;
+            margin: 0 10px;
+            border: 2px solid #555;
+            background-color: #222;
+            color: white;
+            font-size: 24px;
+            cursor: pointer;
+            border-radius: 10px;
+            transition: transform 0.2s, background-color 0.2s;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
+        }
+        .spell-button:hover {
+            transform: scale(1.1);
+        }
+        .spell-button.active {
+            border-color: #e6edf3;
+            box-shadow: 0 0 15px #e6edf3;
+            background-color: #444;
+        }
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 20px 40px;
+            background-color: rgba(1, 4, 9, 0.9);
+            border: 2px solid #30363d;
+            border-radius: 12px;
+            text-align: center;
+            display: none;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 100;
+        }
+        #message-box h2 {
+            margin: 0;
+            font-size: 2em;
+        }
+        #message-box p {
+            margin: 0;
+            font-size: 1.2em;
+        }
+        #restart-button {
+            padding: 10px 20px;
+            background-color: #30363d;
+            color: #e6edf3;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background-color 0.2s;
+            pointer-events: auto;
+        }
+        #restart-button:hover {
+            background-color: #555;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui-overlay">
+            <div id="top-ui">
+                <div>พลังชีวิต:</div>
+                <div id="health-bar-container">
+                    <div id="health-bar"></div>
+                </div>
+            </div>
+            <div id="bottom-ui">
+                <button id="fire-btn" class="spell-button" data-spell="fire">🔥</button>
+                <button id="water-btn" class="spell-button" data-spell="water">💧</button>
+                <button id="wind-btn" class="spell-button" data-spell="wind">💨</button>
+                <button id="earth-btn" class="spell-button" data-spell="earth">🪨</button>
+            </div>
+        </div>
+        <div id="message-box">
+            <h2 id="message-title"></h2>
+            <p id="message-text"></p>
+            <button id="restart-button">เริ่มใหม่</button>
+        </div>
+    </div>
+
+    <script>
+        window.onload = function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const messageBox = document.getElementById('message-box');
+            const messageTitle = document.getElementById('message-title');
+            const messageText = document.getElementById('message-text');
+            const restartButton = document.getElementById('restart-button');
+            const healthBar = document.getElementById('health-bar');
+            const spellButtons = document.querySelectorAll('.spell-button');
+
+            let gameState = 'start';
+            let player = {};
+            let enemies = [];
+            let projectiles = [];
+            let obstacles = [];
+            let keys = {};
+            let activeSpell = 'fire';
+            const PLAYER_SPEED = 2;
+            const PROJECTILE_SPEED = 5;
+
+            // ขนาดของเกม
+            const GAME_WIDTH = 800;
+            const GAME_HEIGHT = 600;
+
+            // ปรับขนาด Canvas ให้พอดีกับหน้าจอ
+            function resizeCanvas() {
+                const container = document.getElementById('game-container');
+                const ratio = Math.min(window.innerWidth / GAME_WIDTH, window.innerHeight / GAME_HEIGHT);
+                container.style.width = `${GAME_WIDTH * ratio}px`;
+                container.style.height = `${GAME_HEIGHT * ratio}px`;
+                canvas.width = GAME_WIDTH;
+                canvas.height = GAME_HEIGHT;
+            }
+
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+
+            // เริ่มเกม
+            function startGame() {
+                player = {
+                    x: GAME_WIDTH / 2,
+                    y: GAME_HEIGHT / 2,
+                    width: 30,
+                    height: 30,
+                    health: 100,
+                    color: '#00bfff' // สีผู้เล่น
+                };
+
+                enemies = [
+                    // ศัตรูไฟ
+                    { x: 100, y: 100, width: 40, height: 40, health: 50, color: '#ff4500', type: 'fire', speed: 1.5, originalColor: '#ff4500' },
+                    // ศัตรูหิน
+                    { x: 600, y: 500, width: 50, height: 50, health: 80, color: '#8b4513', type: 'earth', speed: 0.8, originalColor: '#8b4513' }
+                ];
+
+                obstacles = [
+                    // กำแพงไฟที่ต้องใช้เวทมนตร์น้ำ
+                    { x: 250, y: 150, width: 50, height: 200, color: '#ff6347', type: 'fire_wall' },
+                    // บล็อกหินที่ต้องใช้เวทมนตร์ลม
+                    { x: 450, y: 350, width: 60, height: 60, color: '#a0522d', type: 'push_block' }
+                ];
+
+                projectiles = [];
+                keys = {};
+                gameState = 'playing';
+                messageBox.style.display = 'none';
+                updateHealthBar();
+            }
+
+            // แสดงหน้าจอเริ่มเกม
+            function showStartScreen() {
+                messageTitle.textContent = "Spellbound Citadel";
+                messageText.textContent = "ใช้ WASD เพื่อเคลื่อนที่, กดปุ่มด้านล่างหรือ 1, 2, 3, 4 เพื่อเปลี่ยนเวทมนตร์";
+                restartButton.textContent = "เริ่มเกม";
+                messageBox.style.display = 'flex';
+                restartButton.onclick = startGame;
+            }
+
+            // แสดงหน้าจอ Game Over
+            function showGameOverScreen(title, message) {
+                gameState = 'gameOver';
+                messageTitle.textContent = title;
+                messageText.textContent = message;
+                restartButton.textContent = "เล่นใหม่อีกครั้ง";
+                messageBox.style.display = 'flex';
+                restartButton.onclick = startGame;
+            }
+            
+            // อัปเดตแถบพลังชีวิต
+            function updateHealthBar() {
+                healthBar.style.width = `${Math.max(0, player.health)}%`;
+                healthBar.style.backgroundColor = player.health > 30 ? '#4CAF50' : '#e34c26';
+            }
+
+            // จัดการการเคลื่อนที่
+            function handleMovement() {
+                let dx = 0;
+                let dy = 0;
+
+                if (keys['w']) dy = -PLAYER_SPEED;
+                if (keys['s']) dy = PLAYER_SPEED;
+                if (keys['a']) dx = -PLAYER_SPEED;
+                if (keys['d']) dx = PLAYER_SPEED;
+
+                // ตรวจสอบการชนกับขอบ
+                let nextX = player.x + dx;
+                let nextY = player.y + dy;
+
+                if (nextX > 0 && nextX < GAME_WIDTH - player.width) player.x = nextX;
+                if (nextY > 0 && nextY < GAME_HEIGHT - player.height) player.y = nextY;
+            }
+
+            // วาดตัวละครผู้เล่น
+            function drawPlayer() {
+                ctx.fillStyle = player.color;
+                ctx.fillRect(player.x, player.y, player.width, player.height);
+            }
+
+            // วาดศัตรู
+            function drawEnemies() {
+                enemies.forEach(enemy => {
+                    ctx.fillStyle = enemy.color;
+                    ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+                });
+            }
+
+            // วาดสิ่งกีดขวาง
+            function drawObstacles() {
+                obstacles.forEach(obstacle => {
+                    ctx.fillStyle = obstacle.color;
+                    ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+                });
+            }
+
+            // สร้างกระสุนเวทมนตร์
+            function createProjectile() {
+                let p = {
+                    x: player.x + player.width / 2,
+                    y: player.y + player.height / 2,
+                    size: 10,
+                    damage: 10,
+                    dx: 0,
+                    dy: 0,
+                    color: '',
+                    type: activeSpell
+                };
+
+                // กำหนดทิศทางกระสุน
+                if (keys['ArrowUp']) p.dy = -PROJECTILE_SPEED;
+                if (keys['ArrowDown']) p.dy = PROJECTILE_SPEED;
+                if (keys['ArrowLeft']) p.dx = -PROJECTILE_SPEED;
+                if (keys['ArrowRight']) p.dx = PROJECTILE_SPEED;
+                
+                // ถ้าไม่มีทิศทาง ให้ยิงไปทางขวาเป็นค่าเริ่มต้น
+                if (p.dx === 0 && p.dy === 0) p.dx = PROJECTILE_SPEED;
+
+                // กำหนดคุณสมบัติของเวทมนตร์แต่ละชนิด
+                switch(activeSpell) {
+                    case 'fire':
+                        p.color = '#ff4500';
+                        break;
+                    case 'water':
+                        p.color = '#00bfff';
+                        p.damage = 5;
+                        break;
+                    case 'wind':
+                        p.color = '#e6edf3';
+                        p.damage = 0; // ไม่มีดาเมจ แต่ผลักศัตรู/วัตถุ
+                        break;
+                    case 'earth':
+                        p.color = '#8b4513';
+                        p.damage = 15;
+                        p.size = 15;
+                        break;
+                }
+                projectiles.push(p);
+            }
+
+            // วาดกระสุน
+            function drawProjectiles() {
+                projectiles.forEach(p => {
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            // อัปเดตสถานะเกม
+            function update() {
+                if (gameState !== 'playing') return;
+
+                // จัดการการเคลื่อนที่ของผู้เล่น
+                handleMovement();
+
+                // อัปเดตและเคลื่อนที่ศัตรู
+                enemies.forEach(enemy => {
+                    // AI ง่ายๆ: เคลื่อนที่เข้าหาผู้เล่น
+                    let angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+                    enemy.x += Math.cos(angle) * enemy.speed;
+                    enemy.y += Math.sin(angle) * enemy.speed;
+
+                    // ตรวจจับการชนกับผู้เล่น
+                    if (isColliding(player, enemy)) {
+                        player.health -= 0.5; // ลดพลังชีวิต
+                        updateHealthBar();
+                    }
+                });
+                
+                // อัปเดตกระสุน
+                projectiles.forEach(p => {
+                    p.x += p.dx;
+                    p.y += p.dy;
+                });
+
+                // ตรวจจับการชนของกระสุนกับศัตรู
+                projectiles = projectiles.filter(p => {
+                    let hit = false;
+                    enemies = enemies.filter(enemy => {
+                        if (isColliding(p, enemy)) {
+                            // ถ้าเป็นเวทมนตร์ที่ตรงกับจุดอ่อน
+                            let elementalAdvantage = false;
+                            if (p.type === 'water' && enemy.type === 'fire') {
+                                enemy.health -= p.damage * 2; // ดาเมจเพิ่มขึ้น
+                                enemy.color = '#87ceeb'; // แสดงผลว่าถูกเวทมนตร์น้ำ
+                                elementalAdvantage = true;
+                            } else if (p.type === 'fire' && enemy.type === 'earth') {
+                                enemy.health -= p.damage * 2;
+                                enemy.color = '#ff7f50';
+                                elementalAdvantage = true;
+                            } else {
+                                enemy.health -= p.damage;
+                            }
+
+                            if (p.type === 'wind') {
+                                // ผลักศัตรู
+                                enemy.x += p.dx * 10;
+                                enemy.y += p.dy * 10;
+                            }
+
+                            hit = true; // กระสุนถูกทำลายเมื่อชน
+                            if (enemy.health <= 0) {
+                                return false; // ศัตรูตาย
+                            }
+                        }
+                        return true;
+                    });
+
+                    // ตรวจจับการชนของกระสุนกับสิ่งกีดขวาง
+                    obstacles = obstacles.filter(obstacle => {
+                        if (isColliding(p, obstacle)) {
+                            // ปริศนา: กำแพงไฟถูกทำลายด้วยเวทมนตร์น้ำ
+                            if (obstacle.type === 'fire_wall' && p.type === 'water') {
+                                hit = true;
+                                return false; // กำแพงถูกทำลาย
+                            }
+                            // ปริศนา: บล็อกหินถูกผลักด้วยเวทมนตร์ลม
+                            if (obstacle.type === 'push_block' && p.type === 'wind') {
+                                obstacle.x += p.dx * 5;
+                                obstacle.y += p.dy * 5;
+                                hit = true;
+                            }
+                        }
+                        return true;
+                    });
+                    
+                    // ลบกระสุนที่อยู่นอกขอบจอ
+                    if (p.x < 0 || p.x > GAME_WIDTH || p.y < 0 || p.y > GAME_HEIGHT) {
+                        return false;
+                    }
+
+                    return !hit;
+                });
+
+                // เช็คเงื่อนไขแพ้
+                if (player.health <= 0) {
+                    showGameOverScreen("คุณแพ้!", "พลังชีวิตของคุณหมดลงแล้ว");
+                }
+                // เช็คเงื่อนไขชนะ (เมื่อศัตรูทั้งหมดถูกกำจัด)
+                if (enemies.length === 0) {
+                    showGameOverScreen("คุณชนะ!", "คุณสามารถกำจัดศัตรูทั้งหมดและเคลียร์ปราสาทได้!");
+                }
+            }
+
+            // ตรวจสอบการชนกัน
+            function isColliding(a, b) {
+                return a.x < b.x + b.width &&
+                       a.x + a.width > b.x &&
+                       a.y < b.y + b.height &&
+                       a.y + a.height > b.y;
+            }
+
+            // วาดฉากทั้งหมด
+            function draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                drawObstacles();
+                drawPlayer();
+                drawEnemies();
+                drawProjectiles();
+            }
+
+            // ลูปหลักของเกม
+            function gameLoop() {
+                update();
+                draw();
+                requestAnimationFrame(gameLoop);
+            }
+
+            // จัดการ Event Listener
+            document.addEventListener('keydown', e => {
+                keys[e.key.toLowerCase()] = true;
+                if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    createProjectile();
+                }
+            });
+            document.addEventListener('keyup', e => {
+                keys[e.key.toLowerCase()] = false;
+            });
+
+            // จัดการการเปลี่ยนเวทมนตร์ด้วยปุ่มตัวเลข
+            document.addEventListener('keydown', e => {
+                switch(e.key) {
+                    case '1': activeSpell = 'fire'; updateSpellButtons(); break;
+                    case '2': activeSpell = 'water'; updateSpellButtons(); break;
+                    case '3': activeSpell = 'wind'; updateSpellButtons(); break;
+                    case '4': activeSpell = 'earth'; updateSpellButtons(); break;
+                }
+            });
+            
+            // อัปเดตสถานะปุ่มเวทมนตร์บน UI
+            function updateSpellButtons() {
+                spellButtons.forEach(btn => {
+                    btn.classList.remove('active');
+                    if (btn.dataset.spell === activeSpell) {
+                        btn.classList.add('active');
+                    }
+                });
+            }
+            
+            // เพิ่ม Event Listener สำหรับปุ่มบน UI
+            spellButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeSpell = btn.dataset.spell;
+                    updateSpellButtons();
+                });
+            });
+
+            // เริ่มต้นเกมเมื่อหน้าจอโหลดเสร็จ
+            updateSpellButtons();
+            showStartScreen();
+            gameLoop();
+        };
+    </script>
+</body>
+</html>
